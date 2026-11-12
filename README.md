@@ -19,4 +19,4 @@ With a free Apple ID the signature **expires after 7 days** and there is a maxim
 
 ## Status
 
-Couldn't build locally...
+The app isn't built locally; GitHub Actions is used instead, since I don't have a macOS device.
