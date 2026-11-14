@@ -1,0 +1,88 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var userData: PlaylistStore
+    @State private var showingImporter = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(store.folders) { folder in
+                        HStack(spacing: 12) {
+                            Image(systemName: "folder.fill")
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(folder.name).lineLimit(1)
+                                Text("\(store.tracks.filter { $0.folderID == folder.id }.count) songs")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { store.removeFolders(at: $0) }
+
+                    Button {
+                        showingImporter = true
+                    } label: {
+                        Label("Add folder", systemImage: "folder.badge.plus")
+                    }
+                } header: {
+                    Text("Music folders")
+                } footer: {
+                    Text("Files aren't copied or sent anywhere: the app reads them directly from the folder you choose. If they're in iCloud Drive, keep them downloaded.")
+                }
+
+                Section {
+                    Button {
+                        store.rescan()
+                    } label: {
+                        Label("Rescan", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(store.isScanning || store.folders.isEmpty)
+
+                    if store.isScanning {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text(store.scanStatus)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Library") {
+                    LabeledContent("Songs", value: "\(store.tracks.count)")
+                    LabeledContent("Albums", value: "\(store.albums.count)")
+                    LabeledContent("Artists", value: "\(store.artists.count)")
+                    LabeledContent("Genres", value: "\(store.genres.count)")
+                    LabeledContent("Favorites", value: "\(store.tracks(for: userData.favorites).count)")
+                    LabeledContent("Playlists", value: "\(userData.playlists.count)")
+                }
+            }
+            .miniPlayerBottomSpacing()
+            .navigationTitle("Settings")
+            .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url):
+                    store.addFolder(url)
+                case .failure(let error):
+                    store.errorMessage = error.localizedDescription
+                }
+            }
+            .alert(
+                "Error",
+                isPresented: Binding(
+                    get: { store.errorMessage != nil },
+                    set: { if !$0 { store.errorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.errorMessage ?? "")
+            }
+        }
+        .miniPlayerInset()
+    }
+}
