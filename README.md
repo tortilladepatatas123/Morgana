@@ -10,7 +10,7 @@
 
 - Connect the iPhone over USB, drag `Morgana.ipa` into Sideloadly, type your Apple ID and press *Start*.
 
-- On iOS 16 or later, turn on **Developer Mode**: Settings → Privacy & Security → Developer Mode.
+- On iOS 16 or later, turn on **Developer Mode** in Settings → Privacy & Security → Developer Mode.
 
 - Settings → General → VPN & Device Management → trust your Apple ID.
 
