@@ -129,6 +129,8 @@ private struct SyncedLines: View, Equatable {
 
     /// Height at which the current line sits.
     private let focus = UnitPoint(x: 0, y: 0.3)
+    /// Room on the sides so the blur and glow aren't clipped at the edge of the scroll view.
+    private let bleed: CGFloat = 20
 
     static func == (a: SyncedLines, b: SyncedLines) -> Bool {
         a.current == b.current && a.lines == b.lines
@@ -157,6 +159,7 @@ private struct SyncedLines: View, Equatable {
                             .id(line.id)
                         }
                     }
+                    .padding(.horizontal, bleed)
                     // Margin so the first and last lines can reach the focus point.
                     .padding(.top, geo.size.height * focus.y)
                     .padding(.bottom, geo.size.height * (1 - focus.y))
@@ -177,6 +180,8 @@ private struct SyncedLines: View, Equatable {
                 .onDisappear { browsingTask?.cancel() }
             }
         }
+        // The scroll view is widened by the same amount, so the text stays aligned as before.
+        .padding(.horizontal, -bleed)
     }
 
     private func follow(_ index: Int, _ proxy: ScrollViewProxy) {
