@@ -16,7 +16,7 @@ enum AudioQuality: Int, CaseIterable, Identifiable {
     }
 
     /// Formats that iOS plays as is; the rest are requested converted from the server.
-    private static let playable: Set<String> = ["flac", "mp3", "m4a", "m4b", "mp4", "aac", "alac", "wav", "aif", "aiff", "caf"]
+    private static let playable: Set<String> = ["flac", "mp3", "m4a", "m4b", "mp4", "aac", "alac", "opus", "wav", "aif", "aiff", "caf"]
 
     /// Maximum kbps to request for a track, or nil if the original file works.
     func transcodeBitRate(for track: Track) -> Int? {

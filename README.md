@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://github.com/user-attachments/assets/b0f700a9-c9d0-4e8d-8621-802ff59b6a3a" alt="Morgana logo" width="120" />
   <h1>Morgana</h1>
-  <p>A FLAC player for iOS with a modern look. No ads, and free.</p>
+  <p>A FLAC, Opus and AAC player for iOS with a modern look. No ads, and free.</p>
 </div>
 
 ## Install on iPhone from Windows
@@ -18,7 +18,7 @@ With a free Apple ID the signature **expires after 7 days** and there is a maxim
 
 ## Usage
 
-- Open the app → **Settings** tab → **Add folder** and choose where you keep your FLACs.
+- Open the app → **Settings** tab → **Add folder** and choose where you keep your music (`.flac`, `.opus`, `.m4a`, `.aac`).
   
 - Wait for the scan. The library appears in the other tabs.
   

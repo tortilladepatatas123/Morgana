@@ -24,6 +24,8 @@ struct FLACMetadata {
     var lyricsPrimary: String?
     var lyricsFallback: String?
     var picture: PictureRef?
+    /// Cover already in memory (Opus and AAC; FLAC uses `picture`).
+    var pictureData: Data?
 
     /// LYRICS takes priority over UNSYNCEDLYRICS.
     var lyrics: String? { lyricsPrimary ?? lyricsFallback }
@@ -139,7 +141,7 @@ enum FLACParser {
         }
     }
 
-    private static func parseVorbisComment(_ b: [UInt8], collectLyrics: Bool, into meta: inout FLACMetadata) {
+    static func parseVorbisComment(_ b: [UInt8], collectLyrics: Bool, into meta: inout FLACMetadata) {
         var pos = 0
 
         func u32() -> Int? {
@@ -176,6 +178,11 @@ enum FLACParser {
             case "UNSYNCEDLYRICS", "UNSYNCED LYRICS":
                 meta.hasLyrics = true
                 if collectLyrics, meta.lyricsFallback == nil { meta.lyricsFallback = value }
+            case "METADATA_BLOCK_PICTURE":
+                // Opus stores the cover as a base64-encoded FLAC PICTURE block.
+                if meta.pictureData == nil, let block = Data(base64Encoded: value) {
+                    meta.pictureData = pictureData(fromBlock: [UInt8](block))
+                }
             case "TRACKNUMBER": if meta.trackNumber == 0 { meta.trackNumber = leadingInt(value) }
             case "DISCNUMBER": if meta.discNumber == 0 { meta.discNumber = leadingInt(value) }
             default: break
@@ -213,6 +220,16 @@ enum FLACParser {
         if meta.picture == nil || (type == 3 && meta.picture?.type != 3) {
             meta.picture = PictureRef(offset: blockStart + UInt64(pos), length: dataLength, type: type)
         }
+    }
+
+    /// Extracts the image from a complete PICTURE block.
+    private static func pictureData(fromBlock b: [UInt8]) -> Data? {
+        var meta = FLACMetadata()
+        parsePictureHeader(b, blockStart: 0, blockLength: b.count, into: &meta)
+        guard let ref = meta.picture else { return nil }
+        let start = Int(ref.offset)
+        guard start + ref.length <= b.count, ref.length <= maxPictureBytes else { return nil }
+        return Data(b[start..<(start + ref.length)])
     }
 
     private static func leadingInt(_ value: String) -> Int {

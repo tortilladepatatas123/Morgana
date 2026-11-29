@@ -6,7 +6,7 @@ struct GenresView: View {
     var body: some View {
         Group {
             if store.genres.isEmpty {
-                Text("No genres yet.\nThey're read from the GENRE tag of your FLAC files.")
+                Text("No genres yet.\nThey're read from the GENRE tag of your music files.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(32)

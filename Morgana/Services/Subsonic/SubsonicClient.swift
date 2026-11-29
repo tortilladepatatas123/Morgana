@@ -266,23 +266,56 @@ struct SubsonicClient: Sendable {
     /// Lyrics in LRC format (if synced) or plain text.
     func lyrics(songID: String, artist: String, title: String) async throws -> String? {
         // OpenSubsonic "songLyrics" extension. If the server lacks it, the old method is tried.
-        if let body = try? await call("getLyricsBySongId", [("id", songID)], as: StructuredLyricsBody.self),
+        if let body = try? await call("getLyricsBySongId", [("id", songID), ("enhanced", "true")], as: StructuredLyricsBody.self),
            let list = body.lyricsList?.structuredLyrics,
-           let best = list.first(where: { $0.synced == true }) ?? list.first,
+           // With `enhanced`, translations and transliterations may come: the main one is preferred.
+           case let main = list.filter({ ($0.kind ?? "main") == "main" }),
+           let best = main.first(where: { $0.synced == true }) ?? main.first ?? list.first,
            let lines = best.line, !lines.isEmpty {
-            let offset = Double(best.offset ?? 0)
-            return lines.map { line -> String in
-                guard best.synced == true, let start = line.start else { return line.value ?? "" }
-                let seconds = max((Double(start) - offset) / 1000, 0)
-                let minutes = Int(seconds) / 60
-                let rest = seconds - Double(minutes * 60)
-                return String(format: "[%02d:%05.2f]", minutes, rest) + (line.value ?? "")
-            }
-            .joined(separator: "\n")
+            return Self.lrc(from: best, lines: lines)
         }
         let body = try await call("getLyrics", [("artist", artist), ("title", title)], as: LyricsBody.self)
         guard let value = body.lyrics?.value, !value.isEmpty else { return nil }
         return value
+    }
+
+    /// Converts structured lyrics to LRC; if there are per-word timings, to "enhanced" LRC.
+    private static func lrc(from lyrics: StructuredLyricsBody.Lyrics, lines: [StructuredLyricsBody.Line]) -> String {
+        guard lyrics.synced == true else {
+            return lines.map { $0.value ?? "" }.joined(separator: "\n")
+        }
+        let offset = Double(lyrics.offset ?? 0)
+        func stamp(_ milliseconds: Int) -> String {
+            let hundredths = Int((max(Double(milliseconds) - offset, 0) / 10).rounded())
+            return String(format: "%02d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+        }
+
+        var cueLines: [Int: StructuredLyricsBody.CueLine] = [:]
+        for cueLine in lyrics.cueLine ?? [] where cueLines[cueLine.index] == nil {
+            cueLines[cueLine.index] = cueLine
+        }
+
+        return lines.enumerated().map { index, line -> String in
+            var text = line.value ?? ""
+            guard let start = line.start else { return text }
+
+            if let cueLine = cueLines[index], let value = cueLine.value, let cues = cueLine.cue, !cues.isEmpty {
+                // `byteStart` values are positions in the text's UTF-8 bytes.
+                let bytes = Array(value.utf8)
+                var marked = ""
+                var previous = 0
+                for cue in cues {
+                    guard let time = cue.start, let at = cue.byteStart, at >= previous, at < bytes.count else { continue }
+                    marked += String(decoding: bytes[previous..<at], as: UTF8.self) + "<\(stamp(time))>"
+                    previous = at
+                }
+                marked += String(decoding: bytes[previous...], as: UTF8.self)
+                if let last = cues.last?.end { marked += "<\(stamp(last))>" }
+                text = marked
+            }
+            return "[\(stamp(start))]" + text
+        }
+        .joined(separator: "\n")
     }
 
     /// `submission` false reports "now listening"; true records the play.

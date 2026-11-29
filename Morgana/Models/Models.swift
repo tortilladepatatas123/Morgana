@@ -44,11 +44,15 @@ struct Track: Codable, Identifiable, Hashable {
     // Only for tracks from a Subsonic server (nil for local ones).
     var serverID: UUID? = nil
     var remoteID: String? = nil
-    /// File format on the server (flac, mp3, opus…).
+    /// File format (flac, mp3, opus, aac, alac…). nil in old libraries: FLAC.
     var suffix: String? = nil
     var coverID: String? = nil
 
-    var codecText: String { suffix?.uppercased() ?? "FLAC" }
+    var codecText: String {
+        // A .m4a from a server can be AAC or ALAC; with no bit depth and a low bitrate it's AAC.
+        if suffix?.lowercased() == "m4a", bitsPerSample == 0, (bitrateKbps ?? 0) <= 512 { return "AAC" }
+        return suffix?.uppercased() ?? "FLAC"
+    }
 
     var sampleRateText: String? {
         guard sampleRate > 0 else { return nil }
