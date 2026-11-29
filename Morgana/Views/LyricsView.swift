@@ -87,6 +87,9 @@ private struct PlainLyrics: View {
     }
 }
 
+/// A single curve for scrolling and resizing, so they move together.
+private let lyricMotion = Animation.timingCurve(0.35, 0.05, 0.2, 1, duration: 0.75)
+
 /// Watches the clock and only passes the current index to the lines view, to avoid redrawing it on every tick.
 private struct SyncedLyrics: View {
     let lines: [LyricLine]
@@ -135,7 +138,7 @@ private struct SyncedLines: View, Equatable {
         GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(lines) { line in
                             LyricRow(
                                 line: line,
@@ -177,7 +180,7 @@ private struct SyncedLines: View, Equatable {
     }
 
     private func follow(_ index: Int, _ proxy: ScrollViewProxy) {
-        withAnimation(.spring(response: 0.7, dampingFraction: 0.86)) {
+        withAnimation(lyricMotion) {
             proxy.scrollTo(max(index, 0), anchor: focus)
         }
     }
@@ -216,7 +219,8 @@ private struct LyricRow: View {
     private var isCurrent: Bool { distance == 0 }
 
     private var blurRadius: CGFloat {
-        if isCurrent || isBrowsing { return 0 }
+        // Far from the current one they aren't visible: no need to blur them.
+        if isCurrent || isBrowsing || abs(distance) > 10 { return 0 }
         return min(0.6 + CGFloat(abs(distance)) * 0.9, 5)
     }
 
@@ -227,19 +231,23 @@ private struct LyricRow: View {
     }
 
     var body: some View {
+        // The view is always the same, playing or not: only its values change, and so they animate.
         Group {
             if line.isGap {
-                // Breaks only take up space while they play.
-                if isCurrent {
-                    LyricGap(start: line.time ?? 0, end: line.end ?? 0, clock: clock)
-                        .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
-                } else {
-                    Color.clear.frame(height: 1)
-                }
-            } else if isCurrent {
-                LiveLyricText(line: line, fontSize: fontSize, clock: clock)
+                LyricGap(start: line.time ?? 0, end: line.end ?? 0, isCurrent: isCurrent, clock: clock)
+                    .scaleEffect(isCurrent ? 1 : 0.3, anchor: .leading)
+                    .opacity(isCurrent ? 1 : 0)
+                    // Breaks only take up space while they play.
+                    .frame(height: isCurrent ? 40 : 1)
             } else {
-                LyricText(line: line, fontSize: fontSize, time: nil)
+                KaraokeLine(
+                    activation: isCurrent ? 1 : 0,
+                    line: line,
+                    isCurrent: isCurrent,
+                    isPast: distance < 0,
+                    fontSize: fontSize,
+                    clock: clock
+                )
             }
         }
         .padding(.vertical, line.isGap ? 0 : 7)
@@ -247,13 +255,7 @@ private struct LyricRow: View {
         .scaleEffect(isCurrent || reduceMotion ? 1 : 0.88, anchor: .leading)
         .blur(radius: blurRadius)
         .opacity(dimming)
-        // The lines below react with a slight delay, in a cascade.
-        .animation(
-            reduceMotion
-                ? .easeInOut(duration: 0.25)
-                : .spring(response: 0.55, dampingFraction: 0.8).delay(Double(min(max(distance, 0), 4)) * 0.035),
-            value: distance
-        )
+        .animation(reduceMotion ? .easeInOut(duration: 0.3) : lyricMotion, value: distance)
         .animation(.easeInOut(duration: 0.25), value: isBrowsing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.isGap ? "Instrumental" : line.text)
@@ -261,18 +263,33 @@ private struct LyricRow: View {
     }
 }
 
-/// The current line, redrawn on every frame while it plays.
-private struct LiveLyricText: View {
+/// Redraws the current line on every frame. `activation` gradually goes from 0 to 1 when it starts
+/// playing (and back when it ends), so color and height don't change abruptly.
+private struct KaraokeLine: View, Animatable {
+    var activation: Double
     let line: LyricLine
+    let isCurrent: Bool
+    let isPast: Bool
     let fontSize: CGFloat
-    @ObservedObject var clock: PlaybackClock
+    let clock: PlaybackClock
 
     @EnvironmentObject var player: PlayerManager
 
+    var animatableData: Double {
+        get { activation }
+        set { activation = newValue }
+    }
+
     var body: some View {
         let playing = player.isPlaying && !player.isPreparing && !player.isSeeking
-        TimelineView(.animation(minimumInterval: nil, paused: !playing)) { context in
-            LyricText(line: line, fontSize: fontSize, time: clock.time(at: context.date, playing: playing))
+        // While paused it still checks the clock now and then, in case of a seek within the line.
+        TimelineView(.animation(minimumInterval: playing ? nil : 0.25, paused: !isCurrent)) { context in
+            LyricText(
+                line: line,
+                fontSize: fontSize,
+                time: isCurrent ? clock.time(at: context.date, playing: playing) : (isPast ? 1e9 : -1e9),
+                activation: activation
+            )
         }
     }
 }
@@ -282,8 +299,8 @@ private struct LiveLyricText: View {
 private struct LyricText: View {
     let line: LyricLine
     let fontSize: CGFloat
-    /// nil on lines that aren't playing.
-    let time: Double?
+    let time: Double
+    let activation: Double
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -297,24 +314,25 @@ private struct LyricText: View {
     }
 
     private func wordView(_ word: LyricWord) -> some View {
-        let progress = time.map { word.progress(at: $0) } ?? 1
+        let progress = word.progress(at: time)
         // The word rises a little when it starts being sung and stays up.
-        let rise: Double = time.map { min(max(($0 - word.start) / 0.25, 0), 1) } ?? 0
+        let rise: Double = min(max((time - word.start) / 0.35, 0), 1)
         // Sustained words glow while they last.
-        let length = word.end - word.start
-        let glowing = time != nil && length > 0.7 && progress > 0 && progress < 1
-        let glow = glowing ? sin(progress * Double.pi) : 0
+        let glowing = word.end - word.start > 0.7 && progress > 0 && progress < 1
+        let glow: Double = glowing ? sin(progress * Double.pi) * activation : 0
         // Soft edge of the fill.
-        let edge = progress * 1.3 - 0.15
-        let lift: CGFloat = reduceMotion ? 0 : -fontSize * 0.07 * CGFloat(rise * (2 - rise))
+        let edge = progress * 1.4 - 0.2
+        // When not playing, the whole word is white (the entire line is already dimmed).
+        let pending = 1 - 0.68 * activation
+        let lift: CGFloat = reduceMotion ? 0 : -fontSize * 0.07 * CGFloat(rise * (2 - rise) * activation)
 
         return Text(word.text)
             .font(.system(size: fontSize, weight: .heavy))
             .foregroundStyle(
                 LinearGradient(
                     stops: [
-                        .init(color: .white, location: min(max(edge - 0.15, 0), 1)),
-                        .init(color: .white.opacity(time == nil ? 1 : 0.32), location: min(max(edge + 0.15, 0), 1))
+                        .init(color: .white, location: min(max(edge - 0.2, 0), 1)),
+                        .init(color: .white.opacity(pending), location: min(max(edge + 0.2, 0), 1))
                     ],
                     startPoint: .leading,
                     endPoint: .trailing
@@ -381,14 +399,15 @@ private struct WordFlow: Layout {
 private struct LyricGap: View {
     let start: Double
     let end: Double
-    @ObservedObject var clock: PlaybackClock
+    let isCurrent: Bool
+    let clock: PlaybackClock
 
     @EnvironmentObject var player: PlayerManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let playing = player.isPlaying && !player.isPreparing && !player.isSeeking
-        TimelineView(.animation(minimumInterval: nil, paused: !playing)) { context in
+        TimelineView(.animation(minimumInterval: playing ? nil : 0.25, paused: !isCurrent)) { context in
             let time = clock.time(at: context.date, playing: playing)
             let progress = min(max((time - start) / max(end - start, 0.1), 0), 1)
             let breath = reduceMotion ? 1 : 1 + 0.12 * sin(time * 2.4)

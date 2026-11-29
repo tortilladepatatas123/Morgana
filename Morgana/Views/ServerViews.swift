@@ -59,7 +59,7 @@ struct ServerSettingsSections: View {
         } header: {
             Text("Streaming quality")
         } footer: {
-            Text("Applies from the next song. With “Original” it plays instantly; with MP3 the server converts it and each song is downloaded before playing.")
+            Text("Applies from the next song. With “Original” it plays instantly; with Opus, AAC or MP3 the server converts it (that format must be enabled) and each song is downloaded before playing.")
         }
     }
 
