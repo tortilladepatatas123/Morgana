@@ -12,7 +12,13 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var genres: [Genre] = []
     @Published var errorMessage: String?
 
-    /// Quick access by id, to resolve favorites and playlists.
+    /// Source being viewed: nil is the local library; otherwise, a server's id.
+    @Published private(set) var activeSource: UUID?
+
+    private var localTracks: [Track] = []
+    private var remoteTracks: [UUID: [Track]] = [:]
+
+    /// Quick access by id (across all sources), to resolve favorites and playlists.
     private(set) var trackIndex: [UUID: Track] = [:]
 
     private var folderURLs: [UUID: URL] = [:]
@@ -30,17 +36,85 @@ final class LibraryStore: ObservableObject {
 
     init() {
         load()
+        loadRemote()
         resolveFolders()
+        if let saved = UserDefaults.standard.string(forKey: "library.source"),
+           let id = UUID(uuidString: saved), remoteTracks[id] != nil {
+            activeSource = id
+        }
         rebuildIndexes()
+    }
+
+    // MARK: - Sources
+
+    func setSource(_ id: UUID?) {
+        guard id != activeSource else { return }
+        activeSource = id
+        UserDefaults.standard.set(id?.uuidString, forKey: "library.source")
+        rebuildIndexes()
+    }
+
+    func replaceRemoteTracks(_ new: [Track], serverID: UUID) {
+        remoteTracks[serverID] = new
+        if let data = try? JSONEncoder().encode(new) {
+            try? data.write(to: Self.remoteURL(serverID), options: .atomic)
+        }
+        registerArtwork(new)
+        rebuildIndexes()
+    }
+
+    func removeRemote(serverID: UUID) {
+        remoteTracks[serverID] = nil
+        try? FileManager.default.removeItem(at: Self.remoteURL(serverID))
+        if activeSource == serverID {
+            activeSource = nil
+            UserDefaults.standard.removeObject(forKey: "library.source")
+        }
+        rebuildIndexes()
+    }
+
+    private static func remoteURL(_ id: UUID) -> URL {
+        storeURL.deletingLastPathComponent().appendingPathComponent("remote-\(id.uuidString).json")
+    }
+
+    private func loadRemote() {
+        let base = Self.storeURL.deletingLastPathComponent()
+        let files = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
+        for file in files {
+            let name = file.deletingPathExtension().lastPathComponent
+            guard name.hasPrefix("remote-"), let id = UUID(uuidString: String(name.dropFirst(7))),
+                  let data = try? Data(contentsOf: file),
+                  let saved = try? JSONDecoder().decode([Track].self, from: data) else { continue }
+            remoteTracks[id] = saved
+            registerArtwork(saved)
+        }
+    }
+
+    /// Notes where to get each remote cover from when needed.
+    private func registerArtwork(_ tracks: [Track]) {
+        var references: [String: RemoteArtwork.Reference] = [:]
+        for track in tracks {
+            if references[track.artworkKey] == nil, let serverID = track.serverID, let coverID = track.coverID {
+                references[track.artworkKey] = RemoteArtwork.Reference(serverID: serverID, coverID: coverID)
+            }
+        }
+        let result = references
+        Task { await RemoteArtwork.shared.register(result) }
     }
 
     // MARK: - File access
 
+    /// File of a local track (nil if it's from a server).
     func url(for track: Track) -> URL? {
-        folderURLs[track.folderID]?.appendingPathComponent(track.relativePath)
+        guard track.serverID == nil else { return nil }
+        return folderURLs[track.folderID]?.appendingPathComponent(track.relativePath)
     }
 
     // MARK: - Folders
+
+    func trackCount(folderID: UUID) -> Int {
+        localTracks.filter { $0.folderID == folderID }.count
+    }
 
     func addFolder(_ url: URL) {
         let accessed = url.startAccessingSecurityScopedResource()
@@ -72,7 +146,7 @@ final class LibraryStore: ObservableObject {
         }
         let ids = Set(removed.map { $0.id })
         folders.removeAll { ids.contains($0.id) }
-        tracks.removeAll { ids.contains($0.folderID) }
+        localTracks.removeAll { ids.contains($0.folderID) }
         rebuildIndexes()
         save()
     }
@@ -87,7 +161,7 @@ final class LibraryStore: ObservableObject {
         for folder in targets {
             guard let url = folderURLs[folder.id] else { continue }
             let previous = Dictionary(
-                tracks.filter { $0.folderID == folder.id }.map { ($0.relativePath, $0.id) },
+                localTracks.filter { $0.folderID == folder.id }.map { ($0.relativePath, $0.id) },
                 uniquingKeysWith: { first, _ in first }
             )
             jobs.append((folder.id, url, previous))
@@ -111,7 +185,7 @@ final class LibraryStore: ObservableObject {
             }
 
             let scanned = Set(results.keys)
-            tracks = tracks.filter { !scanned.contains($0.folderID) } + results.values.flatMap { $0 }
+            localTracks = localTracks.filter { !scanned.contains($0.folderID) } + results.values.flatMap { $0 }
             isScanning = false
             scanStatus = ""
             rebuildIndexes()
@@ -122,8 +196,10 @@ final class LibraryStore: ObservableObject {
     // MARK: - Indexes (albums and artists)
 
     private func rebuildIndexes() {
-        tracks.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        trackIndex = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let source = activeSource.map { remoteTracks[$0] ?? [] } ?? localTracks
+        tracks = source.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let all = localTracks + remoteTracks.values.flatMap { $0 }
+        trackIndex = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         genres = Self.makeGenres(from: tracks)
 
         let grouped = Dictionary(grouping: tracks, by: { $0.artworkKey })
@@ -204,11 +280,11 @@ final class LibraryStore: ObservableObject {
         guard let data = try? Data(contentsOf: Self.storeURL),
               let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
         folders = snapshot.folders
-        tracks = snapshot.tracks
+        localTracks = snapshot.tracks
     }
 
     private func save() {
-        let snapshot = Snapshot(folders: folders, tracks: tracks)
+        let snapshot = Snapshot(folders: folders, tracks: localTracks)
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         try? data.write(to: Self.storeURL, options: .atomic)
     }

@@ -3,7 +3,10 @@ import SwiftUI
 struct NowPlayingView: View {
     @EnvironmentObject var player: PlayerManager
     @EnvironmentObject var userData: PlaylistStore
+    @EnvironmentObject var servers: ServerStore
 
+    /// Server track for which lyrics have been found.
+    @State private var remoteLyricsID: UUID?
     @State private var palette = ArtworkPalette.fallback
     @State private var showLyrics = false
     /// The lyrics appear a little after everything else has moved.
@@ -30,13 +33,20 @@ struct NowPlayingView: View {
         .preferredColorScheme(.dark)
         .onChange(of: player.currentTrack?.id) { _ in
             // If the new track has no lyrics, lyrics mode is exited.
-            if player.currentTrack?.hasLyrics != true {
-                showLyrics = false
-                lyricsVisible = false
-            }
+            if let track = player.currentTrack, hasLyrics(track) { return }
+            showLyrics = false
+            lyricsVisible = false
+        }
+        .task(id: player.currentTrack?.id) { @MainActor in
+            // For server tracks there's no way to know if there are lyrics until they're requested.
+            guard let track = player.currentTrack, let serverID = track.serverID else { return }
+            let client = servers.client(for: serverID)
+            let content = await LyricsService.load(track: track, localURL: nil, client: client)
+            if content != nil, !Task.isCancelled { remoteLyricsID = track.id }
         }
         .task(id: player.currentTrack?.artworkKey) { @MainActor in
             guard let key = player.currentTrack?.artworkKey else { return }
+            if key.hasPrefix("r-") { await RemoteArtwork.shared.ensure(key: key) }
             let result = await Task.detached(priority: .utility) {
                 PaletteExtractor.palette(key: key)
             }.value
@@ -57,8 +67,12 @@ struct NowPlayingView: View {
     /// Transition curve.
     private let moveAnimation = Animation.timingCurve(0.45, 0, 0.15, 1, duration: 0.6)
 
+    private func hasLyrics(_ track: Track) -> Bool {
+        track.hasLyrics == true || remoteLyricsID == track.id
+    }
+
     private func content(track: Track, size: CGSize) -> some View {
-        let lyrics = showLyrics && track.hasLyrics == true
+        let lyrics = showLyrics && hasLyrics(track)
         let t: CGFloat = lyrics ? 1 : 0
 
         let geometry = NowPlayingGeometry(landscape: size.width > size.height)
@@ -112,7 +126,7 @@ struct NowPlayingView: View {
     /// Lyrics button, above the progress bar. It always takes up its place; if the track has
     /// no lyrics it's hidden but moves nothing.
     private func lyricsToggle(track: Track) -> some View {
-        let hasLyrics = track.hasLyrics == true
+        let available = self.hasLyrics(track)
 
         return Button {
             toggleLyrics()
@@ -123,9 +137,9 @@ struct NowPlayingView: View {
                 .background(Capsule().fill(Color.white.opacity(showLyrics ? 0.32 : 0.16)))
         }
         .buttonStyle(.plain)
-        .opacity(hasLyrics ? 1 : 0)
-        .disabled(!hasLyrics)
-        .accessibilityHidden(!hasLyrics)
+        .opacity(available ? 1 : 0)
+        .disabled(!available)
+        .accessibilityHidden(!available)
     }
 
     /// Title and artist: centered in the normal view, left-aligned with lyrics open.
@@ -181,6 +195,16 @@ struct NowPlayingView: View {
             Button { player.togglePlayPause() } label: {
                 PlayPauseIcon(isPlaying: player.isPlaying, size: 46)
                     .frame(width: 64, height: 64)
+                    .overlay {
+                        // Waiting ring while the converted song downloads.
+                        if player.isPreparing {
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(2.4)
+                                .opacity(0.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
             .frame(maxWidth: .infinity)
 
@@ -233,10 +257,17 @@ struct NowPlayingView: View {
     /// Info cards. When lyrics open they shrink and blur until they disappear.
     private func badges(track: Track, collapsed: Bool) -> some View {
         HStack(spacing: 6) {
-            InfoCard(title: "Codec", value: track.codecText)
-            if let value = track.sampleRateText { InfoCard(title: "Sample rate", value: value) }
-            if let value = track.bitDepthText { InfoCard(title: "Bit depth", value: value) }
-            if let value = track.bitrateText { InfoCard(title: "Bitrate", value: value) }
+            if let info = player.streamInfo, info.transcoded {
+                // What's playing is a version converted by the server.
+                InfoCard(title: "Codec", value: info.codec)
+                if let kbps = info.bitrateKbps { InfoCard(title: "Bitrate", value: "\(kbps) kbps") }
+                InfoCard(title: "Original", value: track.codecText)
+            } else {
+                InfoCard(title: "Codec", value: track.codecText)
+                if let value = track.sampleRateText { InfoCard(title: "Sample rate", value: value) }
+                if let value = track.bitDepthText { InfoCard(title: "Bit depth", value: value) }
+                if let value = track.bitrateText { InfoCard(title: "Bitrate", value: value) }
+            }
         }
         .scaleEffect(collapsed ? 0.6 : 1)
         .blur(radius: collapsed ? 14 : 0)
@@ -568,6 +599,7 @@ private struct NowPlayingBackground: View {
         .ignoresSafeArea()
         .task(id: artworkKey) { @MainActor in
             guard let artworkKey else { blurred = nil; return }
+            if artworkKey.hasPrefix("r-") { await RemoteArtwork.shared.ensure(key: artworkKey) }
             let image = await Task.detached(priority: .utility) {
                 ArtworkStore.image(key: artworkKey, maxPixel: 120)
             }.value

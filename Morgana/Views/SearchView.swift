@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Dedicated search tab: songs, albums, artists, genres and playlists.
 struct SearchView: View {
+    @EnvironmentObject var store: LibraryStore
     @State private var query = ""
 
     private var trimmedQuery: String {
@@ -30,8 +31,10 @@ struct SearchView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Search")
+            .sourceMenu()
             .searchable(text: $query, prompt: "Songs, albums, artists…")
         }
+        .id(store.activeSource)
         .miniPlayerInset()
     }
 }

@@ -19,8 +19,10 @@ struct ContentView: View {
         .miniPlayerAccessory()
         .sheet(isPresented: $player.showNowPlaying) {
             NowPlayingView()
+                .serviceAlerts()
                 .environmentObject(player)
                 .presentationDragIndicator(.visible)
         }
+        .serviceAlerts(isEnabled: !player.showNowPlaying)
     }
 }

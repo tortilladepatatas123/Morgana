@@ -41,8 +41,14 @@ struct Track: Codable, Identifiable, Hashable {
     var artists: [String]?
     var albumArtists: [String]?
     var hasLyrics: Bool?
+    // Only for tracks from a Subsonic server (nil for local ones).
+    var serverID: UUID? = nil
+    var remoteID: String? = nil
+    /// File format on the server (flac, mp3, opus…).
+    var suffix: String? = nil
+    var coverID: String? = nil
 
-    var codecText: String { "FLAC" }
+    var codecText: String { suffix?.uppercased() ?? "FLAC" }
 
     var sampleRateText: String? {
         guard sampleRate > 0 else { return nil }

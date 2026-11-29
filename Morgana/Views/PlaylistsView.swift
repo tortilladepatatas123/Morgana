@@ -157,6 +157,7 @@ struct PlaylistDetailView: View {
                     } label: {
                         Label("Rename", systemImage: "pencil")
                     }
+                    DownloadMenuItems(tracks: tracks)
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {

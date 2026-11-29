@@ -21,6 +21,21 @@ private func makeArtwork(_ image: UIImage) -> MPMediaItemArtwork {
     MPMediaItemArtwork(boundsSize: image.size) { _ in image }
 }
 
+/// Info about the audio that's playing when it may differ from the original file (server).
+struct StreamInfo: Sendable {
+    let codec: String
+    let bitrateKbps: Int?
+    let transcoded: Bool
+}
+
+/// Where a track's audio comes from.
+enum PlaybackSource {
+    /// Can be played right away (local file or direct streaming).
+    case ready(URL, StreamInfo?)
+    /// Has to be prepared first (download the converted version).
+    case prepare(StreamInfo, @Sendable () async throws -> URL)
+}
+
 /// Playback position, deliberately in an object separate from `PlayerManager`: it changes several
 /// times a second and, if it lived in `PlayerManager`, it would redraw every screen that
 /// observes it (lists with thousands of rows included). Only the progress bar observes this clock.
@@ -49,7 +64,26 @@ final class PlayerManager: ObservableObject {
     /// While it is, the time observer doesn't update `currentTime`.
     @Published private(set) var isSeeking = false
 
-    var urlProvider: (@MainActor (Track) -> URL?)?
+    /// True while the song is downloading before it can play.
+    @Published private(set) var isPreparing = false
+    @Published private(set) var streamInfo: StreamInfo?
+    @Published var errorMessage: String?
+
+    var sourceProvider: (@MainActor (Track) -> PlaybackSource?)?
+    /// Called when a server track fails; if it returns true, it's retried.
+    var recover: (@MainActor (Track) async -> Bool)?
+    var onTrackStarted: (@MainActor (Track) -> Void)?
+    var onTrackListened: (@MainActor (Track, Date) -> Void)?
+
+    /// Changes with every load, to discard work from previous tracks.
+    private var generation = 0
+    private var wantsPlay = true
+    private var prepareTask: Task<Void, Never>?
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    private var listenedSeconds: Double = 0
+    private var lastTick: Double = 0
+    private var startedAt = Date()
+    private var listenReported = false
 
     private let player = AVPlayer()
     private var timeObserver: Any?
@@ -121,13 +155,49 @@ final class PlayerManager: ObservableObject {
     }
 
     func resume() {
-        guard player.currentItem != nil else { return }
+        if isPreparing {
+            wantsPlay = true
+            isPlaying = true
+            return
+        }
+        guard player.currentItem != nil else {
+            // The track never loaded (network failure): try again.
+            if let index = currentIndex { load(index) }
+            return
+        }
         try? AVAudioSession.sharedInstance().setActive(true)
         player.play()
     }
 
     func pause() {
+        if isPreparing {
+            wantsPlay = false
+            isPlaying = false
+        }
         player.pause()
+    }
+
+    /// Stops everything and empties the queue (e.g. when removing the server that's playing).
+    func stop() {
+        generation += 1
+        prepareTask?.cancel()
+        isPreparing = false
+        endBackgroundTask()
+        itemStatusCancellable = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        queue = []
+        originalQueue = []
+        currentIndex = nil
+        streamInfo = nil
+        duration = 0
+        currentTime = 0
+        showNowPlaying = false
+        updateNowPlayingInfo()
+    }
+
+    func usesServer(_ id: UUID) -> Bool {
+        queue.contains { $0.serverID == id }
     }
 
     func togglePlayPause() {
@@ -189,14 +259,19 @@ final class PlayerManager: ObservableObject {
 
     // MARK: - Track loading
 
-    private func load(_ index: Int) {
+    private func load(_ index: Int, isRetry: Bool = false) {
         guard queue.indices.contains(index) else { return }
         let track = queue[index]
 
-        guard let url = urlProvider?(track) else {
+        guard let source = sourceProvider?(track) else {
             skipUnplayable(from: index)
             return
         }
+
+        generation += 1
+        let current = generation
+        prepareTask?.cancel()
+        itemStatusCancellable = nil
 
         currentIndex = index
         duration = track.duration
@@ -204,7 +279,41 @@ final class PlayerManager: ObservableObject {
         pendingSeeks = 0
         isDragging = false
         refreshSeeking()
+        resetListening()
+        wantsPlay = true
 
+        switch source {
+        case .ready(let url, let info):
+            isPreparing = false
+            streamInfo = info
+            start(url: url, track: track, index: index, isRetry: isRetry)
+
+        case .prepare(let info, let work):
+            streamInfo = info
+            isPreparing = true
+            // Time to finish the download with the screen off.
+            beginBackgroundTask()
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            isPlaying = true
+            updateNowPlayingInfo()
+            prepareTask = Task { [weak self] in
+                do {
+                    let url = try await work()
+                    guard let self, self.generation == current else { return }
+                    self.isPreparing = false
+                    self.start(url: url, track: track, index: index, isRetry: isRetry)
+                } catch {
+                    guard let self, self.generation == current else { return }
+                    self.isPreparing = false
+                    self.handleFailure(track: track, index: index, isRetry: isRetry)
+                }
+            }
+        }
+    }
+
+    private func start(url: URL, track: Track, index: Int, isRetry: Bool) {
+        let current = generation
         let item = AVPlayerItem(url: url)
 
         if let old = endObserver { NotificationCenter.default.removeObserver(old) }
@@ -219,20 +328,111 @@ final class PlayerManager: ObservableObject {
         itemStatusCancellable = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                if status == .failed { self?.skipUnplayable(from: index) }
+                guard let self, status == .failed, self.generation == current else { return }
+                self.handleFailure(track: track, index: index, isRetry: isRetry)
             }
 
         player.replaceCurrentItem(with: item)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        player.play()
+        if wantsPlay {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.play()
+        } else {
+            isPlaying = false
+        }
+        updateNowPlayingInfo()
+        endBackgroundTask()
+        onTrackStarted?(track)
+        prefetchNext(after: index)
+    }
+
+    /// A local file that fails is skipped. A server one is retried once and, if it keeps
+    /// failing, playback stops (without going through the whole queue while offline).
+    private func handleFailure(track: Track, index: Int, isRetry: Bool) {
+        guard track.serverID != nil else {
+            skipUnplayable(from: index)
+            return
+        }
+        let current = generation
+        if !isRetry, let recover {
+            Task { [weak self] in
+                let ok = await recover(track)
+                guard let self, self.generation == current else { return }
+                if ok {
+                    self.load(index, isRetry: true)
+                } else {
+                    self.fail("Can't connect to the server.")
+                }
+            }
+        } else {
+            fail("Couldn't play “\(track.title)”.")
+        }
+    }
+
+    private func fail(_ message: String) {
+        generation += 1
+        prepareTask?.cancel()
+        isPreparing = false
+        itemStatusCancellable = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        endBackgroundTask()
+        errorMessage = message
         updateNowPlayingInfo()
     }
 
     private func skipUnplayable(from index: Int) {
         if index + 1 < queue.count {
             load(index + 1)
+        } else if queue.indices.contains(index), queue[index].serverID != nil {
+            currentIndex = index
+            fail("Offline: there are no downloaded songs left in the queue.")
         } else {
             player.pause()
+        }
+    }
+
+    /// Downloads the next song ahead of time if it needs preparation.
+    private func prefetchNext(after index: Int) {
+        let next = index + 1 < queue.count ? index + 1 : (repeatMode == .all ? 0 : -1)
+        guard queue.indices.contains(next), next != index,
+              case .prepare(_, let work)? = sourceProvider?(queue[next]) else { return }
+        Task { _ = try? await work() }
+    }
+
+    private func beginBackgroundTask() {
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "morgana.prepare") { [weak self] in
+            Task { @MainActor in self?.endBackgroundTask() }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    // MARK: - Plays
+
+    private func resetListening() {
+        listenedSeconds = 0
+        lastTick = 0
+        startedAt = Date()
+        listenReported = false
+    }
+
+    /// Counts the time actually listened (skips don't count). A song longer than 30 s
+    /// is recorded after hearing half of it or four minutes.
+    private func countListening(at seconds: Double) {
+        let delta = seconds - lastTick
+        lastTick = seconds
+        guard !listenReported, player.timeControlStatus == .playing, delta > 0, delta < 1.5,
+              let track = currentTrack, duration > 30 else { return }
+        listenedSeconds += delta
+        if listenedSeconds >= min(duration / 2, 240) {
+            listenReported = true
+            onTrackListened?(track, startedAt)
         }
     }
 
@@ -242,6 +442,8 @@ final class PlayerManager: ObservableObject {
         case .one:
             seek(to: 0)
             player.play()
+            resetListening()
+            if let track = currentTrack { onTrackStarted?(track) }
         case .all:
             load((index + 1) % queue.count)
         case .off:
@@ -264,8 +466,9 @@ final class PlayerManager: ObservableObject {
         player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                self?.isPlaying = (status != .paused)
-                self?.updateNowPlayingInfo()
+                guard let self else { return }
+                self.isPlaying = self.isPreparing ? self.wantsPlay : (status != .paused)
+                self.updateNowPlayingInfo()
             }
             .store(in: &cancellables)
 
@@ -275,8 +478,9 @@ final class PlayerManager: ObservableObject {
         ) { [weak self] time in
             let seconds = time.seconds
             Task { @MainActor in
-                guard let self, seconds.isFinite, !self.isSeeking else { return }
+                guard let self, seconds.isFinite, !self.isSeeking, !self.isPreparing else { return }
                 self.currentTime = seconds
+                self.countListening(at: seconds)
             }
         }
     }
@@ -353,7 +557,7 @@ final class PlayerManager: ObservableObject {
             return
         }
 
-        let elapsed = player.currentTime().seconds
+        let elapsed = isPreparing ? 0 : player.currentTime().seconds
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
@@ -366,10 +570,19 @@ final class PlayerManager: ObservableObject {
         if nowPlayingArtworkKey != track.artworkKey {
             nowPlayingArtworkKey = track.artworkKey
             nowPlayingArtwork = ArtworkStore.image(key: track.artworkKey, maxPixel: 600).map(makeArtwork)
+            if nowPlayingArtwork == nil, track.serverID != nil { fetchNowPlayingArtwork(key: track.artworkKey) }
         }
         if let artwork = nowPlayingArtwork {
             info[MPMediaItemPropertyArtwork] = artwork
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func fetchNowPlayingArtwork(key: String) {
+        Task { [weak self] in
+            guard await RemoteArtwork.shared.ensure(key: key), let self, self.nowPlayingArtworkKey == key else { return }
+            self.nowPlayingArtwork = ArtworkStore.image(key: key, maxPixel: 600).map(makeArtwork)
+            self.updateNowPlayingInfo()
+        }
     }
 }

@@ -31,7 +31,9 @@ struct ArtistsView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Artists")
+            .sourceMenu()
         }
+        .id(store.activeSource)
         .miniPlayerInset()
     }
 }

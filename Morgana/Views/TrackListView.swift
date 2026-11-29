@@ -58,6 +58,11 @@ struct TrackListView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                DownloadToolbarMenu(tracks: items)
+            }
+        }
         .miniPlayerBottomSpacing()
     }
 }
