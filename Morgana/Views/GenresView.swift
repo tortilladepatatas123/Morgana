@@ -138,6 +138,7 @@ struct GenreDetailView: View {
                     } label: {
                         Label("Añadir todo a una lista…", systemImage: "text.badge.plus")
                     }
+                    DownloadMenuItems(tracks: genre.tracks)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }

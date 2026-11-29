@@ -38,6 +38,12 @@ struct ArtworkView: View {
             image = await Task.detached(priority: .utility) {
                 ArtworkStore.image(key: key, maxPixel: pixels)
             }.value
+            // Carátula de un servidor que aún no está en disco.
+            if image == nil, key.hasPrefix("r-"), await RemoteArtwork.shared.ensure(key: key), !Task.isCancelled {
+                image = await Task.detached(priority: .utility) {
+                    ArtworkStore.image(key: key, maxPixel: pixels)
+                }.value
+            }
         }
     }
 }
@@ -65,6 +71,8 @@ struct TrackRow: View {
                     .foregroundStyle(.yellow)
             }
 
+            if track.serverID != nil { DownloadBadge(trackID: track.id) }
+
             Text(formatTime(track.duration))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -75,6 +83,7 @@ struct TrackRow: View {
 
 struct EmptyLibraryView: View {
     @EnvironmentObject var store: LibraryStore
+    @EnvironmentObject var servers: ServerStore
 
     var body: some View {
         VStack(spacing: 12) {
@@ -86,6 +95,17 @@ struct EmptyLibraryView: View {
                 ProgressView()
                 Text(store.scanStatus)
                     .foregroundStyle(.secondary)
+            } else if let id = store.activeSource {
+                if let status = servers.syncStatus[id] {
+                    ProgressView()
+                    Text(status)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No hay música del servidor")
+                        .font(.title3.bold())
+                    Button("Sincronizar") { servers.sync(id) }
+                        .buttonStyle(.borderedProminent)
+                }
             } else {
                 Text("Tu biblioteca está vacía")
                     .font(.title3.bold())

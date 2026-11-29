@@ -7,6 +7,7 @@ struct LyricsPanel: View {
 
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var player: PlayerManager
+    @EnvironmentObject var servers: ServerStore
 
     private enum LoadState {
         case loading
@@ -23,7 +24,7 @@ struct LyricsPanel: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .missing:
-                Text("Esta canción no tiene letra incrustada.")
+                Text("Esta canción no tiene letra.")
                     .foregroundStyle(Color.white.opacity(0.7))
                     .multilineTextAlignment(.center)
                     .padding(32)
@@ -40,8 +41,8 @@ struct LyricsPanel: View {
         }
         .task(id: track.id) { @MainActor in
             state = .loading
-            guard let url = store.url(for: track),
-                  let content = await Lyrics.loadContent(from: url) else {
+            let client = track.serverID.flatMap { servers.client(for: $0) }
+            guard let content = await LyricsService.load(track: track, localURL: store.url(for: track), client: client) else {
                 state = .missing
                 return
             }

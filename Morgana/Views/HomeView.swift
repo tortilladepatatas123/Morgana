@@ -3,12 +3,15 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var userData: PlaylistStore
+    @EnvironmentObject var downloads: DownloadStore
     var body: some View {
         NavigationStack {
             quickAccess
                 .miniPlayerBottomSpacing()
                 .navigationTitle("Inicio")
+                .sourceMenu()
         }
+        .id(store.activeSource)
         .miniPlayerInset()
     }
 
@@ -48,6 +51,19 @@ struct HomeView: View {
                             tint: .blue,
                             subtitle: "\(userData.playlists.count)"
                         )
+                    }
+
+                    if store.activeSource != nil {
+                        NavigationLink {
+                            DownloadsView()
+                        } label: {
+                            HomeCard(
+                                title: "Descargas",
+                                systemImage: "arrow.down.circle.fill",
+                                tint: .green,
+                                subtitle: "\(store.tracks.filter { downloads.records[$0.id] != nil }.count)"
+                            )
+                        }
                     }
                 }
                 .buttonStyle(.plain)

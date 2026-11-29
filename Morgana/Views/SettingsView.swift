@@ -16,7 +16,7 @@ struct SettingsView: View {
                                 .foregroundStyle(Color.accentColor)
                             VStack(alignment: .leading, spacing: 2) {
                                 MarqueeText(text: folder.name, color: Color.primary)
-                                Text("\(store.tracks.filter { $0.folderID == folder.id }.count) canciones")
+                                Text("\(store.trackCount(folderID: folder.id)) canciones")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -32,7 +32,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Carpetas de música")
                 } footer: {
-                    Text("Los archivos no se copian ni se envían a ningún sitio: la app los lee directamente desde la carpeta que elijas. Si están en iCloud Drive, mantenlos descargados.")
+                    Text("Los archivos locales no se copian ni se envían a ningún sitio: la app los lee directamente desde la carpeta que elijas. Si están en iCloud Drive, mantenlos descargados.")
                 }
 
                 Section {
@@ -51,6 +51,8 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                ServerSettingsSections()
 
                 Section("Biblioteca") {
                     LabeledContent("Canciones", value: "\(store.tracks.count)")

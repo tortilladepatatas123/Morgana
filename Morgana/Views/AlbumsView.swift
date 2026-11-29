@@ -28,7 +28,9 @@ struct AlbumsView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Álbumes")
+            .sourceMenu()
         }
+        .id(store.activeSource)
         .miniPlayerInset()
     }
 }
@@ -144,6 +146,11 @@ struct AlbumDetailView: View {
         }
         .listStyle(.plain)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                DownloadToolbarMenu(tracks: album.tracks)
+            }
+        }
         .miniPlayerBottomSpacing()
     }
 }

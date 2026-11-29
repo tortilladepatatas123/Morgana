@@ -1,0 +1,81 @@
+import Foundation
+
+/// Conecta entre sí los stores de la app.
+@MainActor
+enum AppWiring {
+    static func connect(
+        library: LibraryStore,
+        player: PlayerManager,
+        userData: PlaylistStore,
+        servers: ServerStore,
+        network: NetworkMonitor,
+        downloads: DownloadStore
+    ) {
+        servers.attach(library: library, userData: userData)
+        downloads.attach(servers: servers, network: network)
+
+        userData.trackLookup = { [weak library] id in library?.trackIndex[id] }
+        userData.clientProvider = { [weak servers] id in servers?.client(for: id) }
+        userData.activeSource = library.activeSource
+
+        player.sourceProvider = { [weak library, weak servers, weak network, weak downloads] track in
+            guard let library, let servers, let network, let downloads else { return nil }
+            return AppWiring.source(for: track, library: library, servers: servers, network: network, downloads: downloads)
+        }
+        player.recover = { [weak servers] track in
+            guard let servers, let id = track.serverID else { return false }
+            return await servers.resolve(id)
+        }
+        player.onTrackStarted = { [weak servers] track in servers?.nowPlaying(track) }
+        player.onTrackListened = { [weak servers] track, date in servers?.listened(track, startedAt: date) }
+
+        network.onChange = { [weak servers, weak downloads] in
+            servers?.networkChanged()
+            downloads?.pump()
+        }
+
+        Task {
+            await RemoteArtwork.shared.configure { [weak servers] id in
+                await servers?.client(for: id)
+            }
+        }
+
+        if let id = library.activeSource { servers.syncIfStale(id) }
+    }
+
+    /// Orden de preferencia: archivo local, descarga, streaming (original o convertido).
+    private static func source(
+        for track: Track,
+        library: LibraryStore,
+        servers: ServerStore,
+        network: NetworkMonitor,
+        downloads: DownloadStore
+    ) -> PlaybackSource? {
+        guard let serverID = track.serverID else {
+            return library.url(for: track).map { PlaybackSource.ready($0, nil) }
+        }
+
+        if let file = downloads.fileURL(for: track.id), let record = downloads.records[track.id] {
+            let converted = record.codec.lowercased() != (track.suffix ?? "flac").lowercased()
+            let info = converted
+                ? StreamInfo(codec: record.codec, bitrateKbps: record.bitrateKbps, transcoded: true)
+                : nil
+            return .ready(file, info)
+        }
+
+        guard network.isOnline, let songID = track.remoteID,
+              let client = servers.client(for: serverID) else { return nil }
+
+        // La calidad se decide en cada canción según la red del momento.
+        let key = network.isCellular ? Preferences.cellularQuality : Preferences.wifiQuality
+        if let bitRate = Preferences.quality(key).transcodeBitRate(for: track) {
+            guard let url = client.streamURL(songID: songID, maxBitRate: bitRate) else { return nil }
+            let id = track.id
+            let work: @Sendable () async throws -> URL = {
+                try await StreamCache.shared.file(trackID: id, bitRate: bitRate, remote: url)
+            }
+            return .prepare(StreamInfo(codec: "MP3", bitrateKbps: bitRate, transcoded: true), work)
+        }
+        return client.streamURL(songID: songID, maxBitRate: nil).map { PlaybackSource.ready($0, nil) }
+    }
+}

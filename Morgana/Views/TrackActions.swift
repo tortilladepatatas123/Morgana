@@ -26,6 +26,7 @@ struct TrackActionsModifier: ViewModifier {
                 } label: {
                     Label("Añadir a una lista…", systemImage: "text.badge.plus")
                 }
+                DownloadMenuItems(tracks: [track])
             }
             .sheet(isPresented: $showAddToPlaylist) {
                 AddToPlaylistSheet(trackIDs: [track.id])
@@ -121,7 +122,7 @@ struct AddToPlaylistSheet: View {
                     Label("Favoritos", systemImage: "star")
                 }
 
-                ForEach(userData.playlists) { playlist in
+                ForEach(userData.playlists(for: trackIDs)) { playlist in
                     Button {
                         userData.add(trackIDs, to: playlist.id)
                         dismiss()

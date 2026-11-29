@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Pestaña propia de búsqueda: canciones, álbumes, artistas, géneros y listas.
 struct SearchView: View {
+    @EnvironmentObject var store: LibraryStore
     @State private var query = ""
 
     private var trimmedQuery: String {
@@ -30,8 +31,10 @@ struct SearchView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Buscar")
+            .sourceMenu()
             .searchable(text: $query, prompt: "Canciones, álbumes, artistas…")
         }
+        .id(store.activeSource)
         .miniPlayerInset()
     }
 }

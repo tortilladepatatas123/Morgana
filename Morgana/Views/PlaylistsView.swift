@@ -157,6 +157,7 @@ struct PlaylistDetailView: View {
                     } label: {
                         Label("Renombrar", systemImage: "pencil")
                     }
+                    DownloadMenuItems(tracks: tracks)
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {

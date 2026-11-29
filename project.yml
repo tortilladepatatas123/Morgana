@@ -22,6 +22,10 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes:
           - audio
+        # Servidores Subsonic: se admite HTTP (red local o Tailscale).
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Morgana se conecta a tu servidor de música en la red local.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
