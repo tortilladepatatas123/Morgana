@@ -86,10 +86,10 @@ struct SubsonicClient: Sendable {
         URL(string: endpoint(name) + "?" + Self.encode(authItems() + params))
     }
 
-    /// Audio de una canción. `maxBitRate` nil pide el archivo original; con valor, MP3 a ese máximo.
-    func streamURL(songID: String, maxBitRate: Int?) -> URL? {
-        if let maxBitRate {
-            return url("stream", [("id", songID), ("format", "mp3"), ("maxBitRate", String(maxBitRate))])
+    /// Audio de una canción. `transcode` nil pide el archivo original.
+    func streamURL(songID: String, transcode: AudioQuality.Transcode?) -> URL? {
+        if let transcode {
+            return url("stream", [("id", songID), ("format", transcode.format), ("maxBitRate", String(transcode.kbps))])
         }
         return url("stream", [("id", songID), ("format", "raw")])
     }

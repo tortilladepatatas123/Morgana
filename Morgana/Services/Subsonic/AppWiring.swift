@@ -75,13 +75,18 @@ enum AppWiring {
 
         // La calidad se decide en cada canción según la red del momento.
         let key = network.isCellular ? Preferences.cellularQuality : Preferences.wifiQuality
-        if let bitRate = Preferences.quality(key).transcodeBitRate(for: track) {
-            guard let url = client.streamURL(songID: songID, maxBitRate: bitRate) else { return nil }
+        if let transcode = Preferences.quality(key).transcode(for: track) {
+            guard let url = client.streamURL(songID: songID, transcode: transcode) else { return nil }
             let id = track.id
+            let info = StreamInfo(codec: transcode.format.uppercased(), bitrateKbps: transcode.kbps, transcoded: true)
             let work: @Sendable () async throws -> URL = {
-                try await StreamCache.shared.file(trackID: id, bitRate: bitRate, remote: url)
+                try await StreamCache.shared.file(
+                    trackID: id, bitRate: transcode.kbps, fileExtension: transcode.format, remote: url
+                )
             }
-            return .prepare(StreamInfo(codec: "MP3", bitrateKbps: bitRate, transcoded: true), work)
+            // El Opus del servidor llega en Ogg: hay que reempaquetarlo igual que un .opus.
+            if transcode.format == "opus" { return opusSource(for: track, info: info, file: work) }
+            return .prepare(info, work)
         }
         // El Opus original no se puede reproducir en streaming: se baja entero y se reempaqueta.
         if track.suffix?.lowercased() == "opus" {
@@ -91,7 +96,7 @@ enum AppWiring {
                 try await StreamCache.shared.file(trackID: id, bitRate: 0, fileExtension: "opus", remote: url)
             }
         }
-        return client.streamURL(songID: songID, maxBitRate: nil).map { PlaybackSource.ready($0, nil) }
+        return client.streamURL(songID: songID, transcode: nil).map { PlaybackSource.ready($0, nil) }
     }
 
     /// iOS no abre archivos .opus (contenedor Ogg), pero sí Opus dentro de CAF.

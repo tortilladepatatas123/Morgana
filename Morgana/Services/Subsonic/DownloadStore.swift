@@ -135,11 +135,11 @@ final class DownloadStore: ObservableObject {
             finish(track.id, failed: nil)
             return
         }
-        let bitRate = Preferences.quality(Preferences.downloadQuality).transcodeBitRate(for: track)
-        let codec = bitRate == nil ? (track.suffix ?? "flac").lowercased() : "mp3"
-        let remote = bitRate == nil
+        let transcode = Preferences.quality(Preferences.downloadQuality).transcode(for: track)
+        let codec = transcode?.format ?? (track.suffix ?? "flac").lowercased()
+        let remote = transcode == nil
             ? client.downloadURL(songID: songID)
-            : client.streamURL(songID: songID, maxBitRate: bitRate)
+            : client.streamURL(songID: songID, transcode: transcode)
         guard let remote else {
             finish(track.id, failed: SubsonicError.badURL)
             return
@@ -163,7 +163,7 @@ final class DownloadStore: ObservableObject {
                 serverID: serverID,
                 fileName: fileName,
                 codec: codec.uppercased(),
-                bitrateKbps: bitRate ?? track.bitrateKbps,
+                bitrateKbps: transcode?.kbps ?? track.bitrateKbps,
                 size: size
             )
             // Carátula y letra, para que también estén sin conexión.

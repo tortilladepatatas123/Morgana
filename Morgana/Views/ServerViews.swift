@@ -59,7 +59,7 @@ struct ServerSettingsSections: View {
         } header: {
             Text("Calidad en streaming")
         } footer: {
-            Text("Se aplica a partir de la siguiente canción. Con «Original» suena al instante; con MP3 el servidor la convierte y cada canción se descarga antes de sonar.")
+            Text("Se aplica a partir de la siguiente canción. Con «Original» suena al instante; con Opus, AAC o MP3 el servidor la convierte (debe tener ese formato activado) y cada canción se descarga antes de sonar.")
         }
     }
 
