@@ -52,7 +52,11 @@ enum AppWiring {
         downloads: DownloadStore
     ) -> PlaybackSource? {
         guard let serverID = track.serverID else {
-            return library.url(for: track).map { PlaybackSource.ready($0, nil) }
+            guard let url = library.url(for: track) else { return nil }
+            if AudioFormat(url: url) == .opus {
+                return opusSource(for: track, info: nil) { url }
+            }
+            return .ready(url, nil)
         }
 
         if let file = downloads.fileURL(for: track.id), let record = downloads.records[track.id] {
@@ -60,6 +64,9 @@ enum AppWiring {
             let info = converted
                 ? StreamInfo(codec: record.codec, bitrateKbps: record.bitrateKbps, transcoded: true)
                 : nil
+            if file.pathExtension.lowercased() == "opus" {
+                return opusSource(for: track, info: info) { file }
+            }
             return .ready(file, info)
         }
 
@@ -76,6 +83,27 @@ enum AppWiring {
             }
             return .prepare(StreamInfo(codec: "MP3", bitrateKbps: bitRate, transcoded: true), work)
         }
+        // El Opus original no se puede reproducir en streaming: se baja entero y se reempaqueta.
+        if track.suffix?.lowercased() == "opus" {
+            guard let url = client.downloadURL(songID: songID) else { return nil }
+            let id = track.id
+            return opusSource(for: track, info: nil) {
+                try await StreamCache.shared.file(trackID: id, bitRate: 0, fileExtension: "opus", remote: url)
+            }
+        }
         return client.streamURL(songID: songID, maxBitRate: nil).map { PlaybackSource.ready($0, nil) }
+    }
+
+    /// iOS no abre archivos .opus (contenedor Ogg), pero sí Opus dentro de CAF.
+    private static func opusSource(
+        for track: Track,
+        info: StreamInfo?,
+        file: @escaping @Sendable () async throws -> URL
+    ) -> PlaybackSource {
+        let shown = info ?? StreamInfo(codec: "OPUS", bitrateKbps: track.bitrateKbps, transcoded: false)
+        let id = track.id
+        return .prepare(shown) {
+            try await OpusRemuxCache.shared.caf(trackID: id, source: try await file())
+        }
     }
 }

@@ -155,10 +155,22 @@ struct StructuredLyricsBody: Decodable {
         let start: Int?
         let value: String?
     }
+    struct Cue: Decodable {
+        let start: Int?
+        let end: Int?
+        let byteStart: Int?
+    }
+    struct CueLine: Decodable {
+        let index: Int
+        let value: String?
+        let cue: [Cue]?
+    }
     struct Lyrics: Decodable {
+        let kind: String?
         let synced: Bool?
         let offset: Int?
         let line: [Line]?
+        let cueLine: [CueLine]?
     }
     struct List: Decodable { let structuredLyrics: [Lyrics]? }
     let lyricsList: List?

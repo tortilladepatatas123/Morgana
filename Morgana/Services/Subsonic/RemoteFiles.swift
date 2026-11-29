@@ -22,7 +22,7 @@ enum RemoteFiles {
     }
 }
 
-/// Caché temporal de canciones convertidas. Con calidad reducida, cada canción se descarga entera
+/// Caché temporal de canciones convertidas (y de los Opus originales). Con calidad reducida, cada canción se descarga entera
 /// antes de sonar: la conversión al vuelo no admite saltos y suele fallar en `AVPlayer`.
 actor StreamCache {
     static let shared = StreamCache()
@@ -36,8 +36,9 @@ actor StreamCache {
         directory = base.appendingPathComponent("stream", isDirectory: true)
     }
 
-    func file(trackID: UUID, bitRate: Int, remote: URL) async throws -> URL {
-        let name = "\(trackID.uuidString)-\(bitRate).mp3"
+    /// `bitRate` 0 es el archivo original.
+    func file(trackID: UUID, bitRate: Int, fileExtension: String = "mp3", remote: URL) async throws -> URL {
+        let name = "\(trackID.uuidString)-\(bitRate).\(fileExtension)"
         let destination = directory.appendingPathComponent(name)
 
         if FileManager.default.fileExists(atPath: destination.path) {

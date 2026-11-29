@@ -41,7 +41,17 @@ enum PlaybackSource {
 /// observa (listas de miles de filas incluidas). Solo la barra de progreso observa este reloj.
 @MainActor
 final class PlaybackClock: ObservableObject {
-    @Published var currentTime: Double = 0
+    @Published var currentTime: Double = 0 {
+        didSet { updatedAt = Date() }
+    }
+    private(set) var updatedAt = Date()
+
+    /// Posición estimada entre dos avisos del reproductor, para animar a 60 fps o más.
+    /// El avance se limita por si el audio se queda cargando.
+    func time(at date: Date, playing: Bool) -> Double {
+        guard playing else { return currentTime }
+        return currentTime + min(max(date.timeIntervalSince(updatedAt), 0), 0.35)
+    }
 }
 
 @MainActor
@@ -468,6 +478,11 @@ final class PlayerManager: ObservableObject {
             .sink { [weak self] status in
                 guard let self else { return }
                 self.isPlaying = self.isPreparing ? self.wantsPlay : (status != .paused)
+                // Al pausar se fija la posición exacta, para que el karaoke no retroceda.
+                if status == .paused, !self.isSeeking, !self.isPreparing, self.player.currentItem != nil {
+                    let seconds = self.player.currentTime().seconds
+                    if seconds.isFinite { self.currentTime = seconds }
+                }
                 self.updateNowPlayingInfo()
             }
             .store(in: &cancellables)

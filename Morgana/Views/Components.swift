@@ -109,7 +109,7 @@ struct EmptyLibraryView: View {
             } else {
                 Text("Tu biblioteca está vacía")
                     .font(.title3.bold())
-                Text("Ve a la pestaña Ajustes y añade la carpeta donde guardas tus archivos FLAC.")
+                Text("Ve a la pestaña Ajustes y añade la carpeta donde guardas tus archivos de música (FLAC, Opus, AAC o ALAC).")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }

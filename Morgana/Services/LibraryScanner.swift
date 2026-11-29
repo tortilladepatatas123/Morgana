@@ -4,7 +4,7 @@ enum LibraryScanner {
     /// Cuántos archivos se procesan antes de ceder el hilo y avisar del progreso.
     private static let batchSize = 50
 
-    /// Recorre una carpeta (y subcarpetas) buscando archivos .flac y lee sus metadatos por lotes.
+    /// Recorre una carpeta (y subcarpetas) buscando archivos de audio y lee sus metadatos por lotes.
     ///
     /// - Cada archivo se procesa dentro de un `autoreleasepool`, de modo que los objetos temporales
     ///   (FileHandle, Data, UIImage...) se liberan al terminar el archivo y no al final del escaneo.
@@ -15,7 +15,7 @@ enum LibraryScanner {
         previousIDs: [String: UUID],
         progress: @escaping @Sendable (_ done: Int, _ total: Int) -> Void
     ) async -> [Track] {
-        let paths = listFLACFiles(in: folderURL)
+        let paths = listAudioFiles(in: folderURL)
         let total = paths.count
         progress(0, total)
 
@@ -28,9 +28,15 @@ enum LibraryScanner {
             let end = min(start + batchSize, total)
 
             for path in paths[start..<end] {
+                // AAC/ALAC se leen con AVFoundation, que es asíncrono.
+                let url = folderURL.appendingPathComponent(path)
+                var preloaded: FLACMetadata?
+                if AudioFormat(url: url) == .mpeg4 { preloaded = await MPEG4Metadata.read(url: url) }
+
                 autoreleasepool {
                     if let track = makeTrack(
                         relativePath: path,
+                        preloaded: preloaded,
                         folderURL: folderURL,
                         folderID: folderID,
                         previousIDs: previousIDs
@@ -48,7 +54,7 @@ enum LibraryScanner {
         return tracks
     }
 
-    private static func listFLACFiles(in folderURL: URL) -> [String] {
+    private static func listAudioFiles(in folderURL: URL) -> [String] {
         var result: [String] = []
         autoreleasepool {
             guard let enumerator = FileManager.default.enumerator(atPath: folderURL.path) else { return }
@@ -58,7 +64,7 @@ enum LibraryScanner {
                     enumerator.skipDescendants()
                     continue
                 }
-                if name.lowercased().hasSuffix(".flac") {
+                if AudioFormat(url: URL(fileURLWithPath: name)) != nil {
                     result.append(relativePath)
                 }
             }
@@ -68,12 +74,21 @@ enum LibraryScanner {
 
     private static func makeTrack(
         relativePath: String,
+        preloaded: FLACMetadata?,
         folderURL: URL,
         folderID: UUID,
         previousIDs: [String: UUID]
     ) -> Track? {
         let fileURL = folderURL.appendingPathComponent(relativePath)
-        guard let meta = FLACParser.parse(url: fileURL) else { return nil }
+        guard let format = AudioFormat(url: fileURL) else { return nil }
+
+        let parsed: FLACMetadata?
+        switch format {
+        case .flac: parsed = FLACParser.parse(url: fileURL)
+        case .opus: parsed = OpusParser.parse(url: fileURL)
+        case .mpeg4: parsed = preloaded
+        }
+        guard let meta = parsed else { return nil }
 
         let fileName = (relativePath as NSString).lastPathComponent
         let fallbackTitle = (fileName as NSString).deletingPathExtension
@@ -86,7 +101,9 @@ enum LibraryScanner {
         let artworkKey = ArtworkStore.key(albumArtist: albumArtist, album: album)
 
         // Solo se carga la imagen si ese álbum aún no tiene carátula guardada.
-        if let ref = meta.picture,
+        if let data = meta.pictureData {
+            ArtworkStore.save(data, key: artworkKey)
+        } else if let ref = meta.picture,
            !ArtworkStore.exists(key: artworkKey),
            let data = FLACParser.readPicture(url: fileURL, ref: ref) {
             ArtworkStore.save(data, key: artworkKey)
@@ -117,7 +134,8 @@ enum LibraryScanner {
             genres: meta.genres.isEmpty ? nil : meta.genres,
             artists: artistList,
             albumArtists: albumArtistList,
-            hasLyrics: (meta.hasLyrics || Lyrics.siblingLRC(for: fileURL) != nil) ? true : nil
+            hasLyrics: (meta.hasLyrics || Lyrics.siblingLRC(for: fileURL) != nil) ? true : nil,
+            suffix: format.suffix(for: fileURL, bitsPerSample: meta.bitsPerSample)
         )
     }
 }

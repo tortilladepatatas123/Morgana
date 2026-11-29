@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://github.com/user-attachments/assets/b0f700a9-c9d0-4e8d-8621-802ff59b6a3a" alt="Logo de Morgana" width="120" />
   <h1>Morgana</h1>
-  <p>Un reproductor de FLAC para iOS con estética moderna. Sin anuncios y gratis.</p>
+  <p>Un reproductor de FLAC, Opus y AAC para iOS con estética moderna. Sin anuncios y gratis.</p>
 </div>
 
 ## Instalar en el iPhone desde Windows
@@ -18,7 +18,7 @@ Con un Apple ID gratuito la firma **caduca a los 7 días** y hay un máximo de 3
 
 ## Uso
 
-- Abre la app → pestaña **Configuración** → **Añadir carpeta** y elige donde tienes los FLAC.
+- Abre la app → pestaña **Configuración** → **Añadir carpeta** y elige donde tienes tu música (`.flac`, `.opus`, `.m4a`, `.aac`).
   
 - Espera al escaneo. La biblioteca aparece en el resto de pestañas.
   
