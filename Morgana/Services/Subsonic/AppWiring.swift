@@ -29,6 +29,8 @@ enum AppWiring {
         player.onTrackStarted = { [weak servers] track in servers?.nowPlaying(track) }
         player.onTrackListened = { [weak servers] track, date in servers?.listened(track, startedAt: date) }
 
+        player.restore { library.trackIndex[$0] }
+
         network.onChange = { [weak servers, weak downloads] in
             servers?.networkChanged()
             downloads?.pump()

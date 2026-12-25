@@ -13,6 +13,23 @@ enum RepeatMode {
         case .one: return .off
         }
     }
+
+    /// Stable name for saving it.
+    var name: String {
+        switch self {
+        case .off: return "off"
+        case .all: return "all"
+        case .one: return "one"
+        }
+    }
+
+    init(name: String) {
+        switch name {
+        case "all": self = .all
+        case "one": self = .one
+        default: self = .off
+        }
+    }
 }
 
 /// Created outside the class so the closure doesn't inherit MainActor isolation
@@ -57,7 +74,9 @@ final class PlaybackClock: ObservableObject {
 @MainActor
 final class PlayerManager: ObservableObject {
     let clock = PlaybackClock()
-    @Published private(set) var queue: [Track] = []
+    @Published private(set) var queue: [Track] = [] {
+        didSet { queueNeedsSaving = true }
+    }
     @Published private(set) var currentIndex: Int?
     @Published private(set) var isPlaying = false
     /// Shortcut to the clock. Not @Published: whoever needs to watch it advance observes `clock`.
@@ -66,7 +85,9 @@ final class PlayerManager: ObservableObject {
         set { clock.currentTime = newValue }
     }
     @Published private(set) var duration: Double = 0
-    @Published var repeatMode: RepeatMode = .off
+    @Published var repeatMode: RepeatMode = .off {
+        didSet { saveState() }
+    }
     /// Whether the large playback screen is open (the mini player opens it).
     @Published var showNowPlaying = false
     @Published private(set) var isShuffleOn = false
@@ -105,6 +126,10 @@ final class PlayerManager: ObservableObject {
     private var pendingSeeks = 0
     private var nowPlayingArtworkKey: String?
     private var nowPlayingArtwork: MPMediaItemArtwork?
+    /// Position to jump to when the current track gets loaded (restored session or retry).
+    private var startPosition: Double = 0
+    private var queueNeedsSaving = false
+    private var lastSavedPosition: Double = 0
 
     var currentTrack: Track? {
         guard let index = currentIndex, queue.indices.contains(index) else { return nil }
@@ -116,6 +141,49 @@ final class PlayerManager: ObservableObject {
         observePlayer()
         configureRemoteCommands()
         observeSessionEvents()
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.saveState() }
+        }
+    }
+
+    // MARK: - Last session
+
+    /// Brings back the queue, song and position of the last session, paused.
+    /// Nothing is loaded until the user presses play.
+    func restore(using lookup: (UUID) -> Track?) {
+        guard queue.isEmpty, let saved = PlaybackStore.load() else { return }
+        let tracks = saved.queue.compactMap(lookup)
+        guard !tracks.isEmpty else { return }
+
+        let index = tracks.firstIndex { $0.id == saved.currentID }
+        let original = saved.original.compactMap(lookup)
+
+        repeatMode = RepeatMode(name: saved.repeatName)
+        isShuffleOn = saved.shuffle
+        originalQueue = original.isEmpty ? tracks : original
+        queue = tracks
+        currentIndex = index ?? 0
+        duration = tracks[index ?? 0].duration
+        currentTime = index == nil ? 0 : min(saved.position, duration)
+        startPosition = currentTime
+        lastSavedPosition = currentTime
+    }
+
+    private func saveState() {
+        guard let track = currentTrack else { return }
+        if queueNeedsSaving {
+            PlaybackStore.saveQueue(queue.map(\.id), original: originalQueue.map(\.id))
+            queueNeedsSaving = false
+        }
+        lastSavedPosition = currentTime
+        PlaybackStore.saveState(
+            currentID: track.id, position: currentTime,
+            shuffle: isShuffleOn, repeatName: repeatMode.name
+        )
     }
 
     // MARK: - Control
@@ -162,6 +230,7 @@ final class PlayerManager: ObservableObject {
                 queue = queue.shuffled()
             }
         }
+        saveState()
     }
 
     func resume() {
@@ -171,8 +240,8 @@ final class PlayerManager: ObservableObject {
             return
         }
         guard player.currentItem != nil else {
-            // The track never loaded (network failure): try again.
-            if let index = currentIndex { load(index) }
+            // Restored session, or the track never loaded (network failure): load it where it was.
+            if let index = currentIndex { load(index, startAt: currentTime) }
             return
         }
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -185,6 +254,7 @@ final class PlayerManager: ObservableObject {
             isPlaying = false
         }
         player.pause()
+        saveState()
     }
 
     /// Stops everything and empties the queue (e.g. when removing the server that's playing).
@@ -203,6 +273,8 @@ final class PlayerManager: ObservableObject {
         duration = 0
         currentTime = 0
         showNowPlaying = false
+        startPosition = 0
+        PlaybackStore.clear()
         updateNowPlayingInfo()
     }
 
@@ -248,6 +320,13 @@ final class PlayerManager: ObservableObject {
 
     func seek(to seconds: Double) {
         let position = max(seconds, 0)
+        // Nothing loaded yet: remember the position for when it is.
+        guard player.currentItem != nil else {
+            currentTime = position
+            startPosition = position
+            saveState()
+            return
+        }
         let target = CMTime(seconds: position, preferredTimescale: 600)
         currentTime = position
         pendingSeeks += 1
@@ -269,7 +348,7 @@ final class PlayerManager: ObservableObject {
 
     // MARK: - Track loading
 
-    private func load(_ index: Int, isRetry: Bool = false) {
+    private func load(_ index: Int, isRetry: Bool = false, startAt: Double = 0) {
         guard queue.indices.contains(index) else { return }
         let track = queue[index]
 
@@ -285,12 +364,15 @@ final class PlayerManager: ObservableObject {
 
         currentIndex = index
         duration = track.duration
-        currentTime = 0
+        currentTime = startAt
+        startPosition = startAt
         pendingSeeks = 0
         isDragging = false
         refreshSeeking()
         resetListening()
+        lastTick = startAt
         wantsPlay = true
+        saveState()
 
         switch source {
         case .ready(let url, let info):
@@ -343,6 +425,10 @@ final class PlayerManager: ObservableObject {
             }
 
         player.replaceCurrentItem(with: item)
+        if startPosition > 0 {
+            seek(to: startPosition)
+            startPosition = 0
+        }
         if wantsPlay {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
@@ -368,7 +454,7 @@ final class PlayerManager: ObservableObject {
                 let ok = await recover(track)
                 guard let self, self.generation == current else { return }
                 if ok {
-                    self.load(index, isRetry: true)
+                    self.load(index, isRetry: true, startAt: self.currentTime)
                 } else {
                     self.fail("Can't connect to the server.")
                 }
@@ -482,6 +568,8 @@ final class PlayerManager: ObservableObject {
                 if status == .paused, !self.isSeeking, !self.isPreparing, self.player.currentItem != nil {
                     let seconds = self.player.currentTime().seconds
                     if seconds.isFinite { self.currentTime = seconds }
+                    // Also covers pauses made by the system (calls, other apps).
+                    self.saveState()
                 }
                 self.updateNowPlayingInfo()
             }
@@ -493,8 +581,10 @@ final class PlayerManager: ObservableObject {
         ) { [weak self] time in
             let seconds = time.seconds
             Task { @MainActor in
-                guard let self, seconds.isFinite, !self.isSeeking, !self.isPreparing else { return }
+                guard let self, seconds.isFinite, !self.isSeeking, !self.isPreparing,
+                      self.player.currentItem != nil else { return }
                 self.currentTime = seconds
+                if abs(seconds - self.lastSavedPosition) >= 5 { self.saveState() }
                 self.countListening(at: seconds)
             }
         }
@@ -572,7 +662,7 @@ final class PlayerManager: ObservableObject {
             return
         }
 
-        let elapsed = isPreparing ? 0 : player.currentTime().seconds
+        let elapsed = isPreparing ? 0 : (player.currentItem == nil ? currentTime : player.currentTime().seconds)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,

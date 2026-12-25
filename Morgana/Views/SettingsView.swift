@@ -54,6 +54,14 @@ struct SettingsView: View {
 
                 ServerSettingsSections()
 
+                Section("Appearance") {
+                    NavigationLink {
+                        TabSettingsView()
+                    } label: {
+                        Label("Tab bar", systemImage: "dock.rectangle")
+                    }
+                }
+
                 Section("Library") {
                     LabeledContent("Songs", value: "\(store.tracks.count)")
                     LabeledContent("Albums", value: "\(store.albums.count)")

@@ -5,8 +5,9 @@ struct NowPlayingView: View {
     @EnvironmentObject var userData: PlaylistStore
     @EnvironmentObject var servers: ServerStore
 
-    /// Server track for which lyrics have been found.
-    @State private var remoteLyricsID: UUID?
+    /// Whether there are lyrics to offer. It only changes once the answer for the new track is
+    /// known: meanwhile it keeps the previous value, so the button doesn't blink on every skip.
+    @State private var lyricsAvailable = false
     @State private var palette = ArtworkPalette.fallback
     @State private var showLyrics = false
     /// The lyrics appear a little after everything else has moved.
@@ -31,18 +32,23 @@ struct NowPlayingView: View {
         .foregroundStyle(Color.white)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
-        .onChange(of: player.currentTrack?.id) { _ in
-            // If the new track has no lyrics, lyrics mode is exited.
-            if let track = player.currentTrack, hasLyrics(track) { return }
-            showLyrics = false
-            lyricsVisible = false
-        }
         .task(id: player.currentTrack?.id) { @MainActor in
+            guard let track = player.currentTrack else {
+                lyricsAvailable = false
+                return
+            }
+            if track.hasLyrics == true {
+                lyricsAvailable = true
+                return
+            }
             // For server tracks there's no way to know if there are lyrics until they're requested.
-            guard let track = player.currentTrack, let serverID = track.serverID else { return }
+            guard let serverID = track.serverID else {
+                lyricsAvailable = false
+                return
+            }
             let client = servers.client(for: serverID)
             let content = await LyricsService.load(track: track, localURL: nil, client: client)
-            if content != nil, !Task.isCancelled { remoteLyricsID = track.id }
+            if !Task.isCancelled { lyricsAvailable = content != nil }
         }
         .task(id: player.currentTrack?.artworkKey) { @MainActor in
             guard let key = player.currentTrack?.artworkKey else { return }
@@ -67,12 +73,9 @@ struct NowPlayingView: View {
     /// Transition curve.
     private let moveAnimation = Animation.timingCurve(0.45, 0, 0.15, 1, duration: 0.6)
 
-    private func hasLyrics(_ track: Track) -> Bool {
-        track.hasLyrics == true || remoteLyricsID == track.id
-    }
-
     private func content(track: Track, size: CGSize) -> some View {
-        let lyrics = showLyrics && hasLyrics(track)
+        // Lyrics mode stays open across skips; only the button closes it.
+        let lyrics = showLyrics
         let t: CGFloat = lyrics ? 1 : 0
 
         let geometry = NowPlayingGeometry(landscape: size.width > size.height)
@@ -87,7 +90,7 @@ struct NowPlayingView: View {
 
         return ZStack(alignment: .topLeading) {
             piece(0, artwork(track: track, lyrics: lyrics))
-            piece(1, lyricsToggle(track: track))
+            piece(1, lyricsToggle)
             piece(2, titles(track: track, lyrics: lyrics))
             piece(3, starButton(track: track))
             piece(4, lyricsSlot(track: track, lyrics: lyrics))
@@ -124,17 +127,29 @@ struct NowPlayingView: View {
     }
 
     /// Lyrics button, above the progress bar. It always takes up its place; if the track has
-    /// no lyrics it's hidden but moves nothing.
-    private func lyricsToggle(track: Track) -> some View {
-        let available = self.hasLyrics(track)
+    /// no lyrics it's hidden but moves nothing. With lyrics open it stays, to be able to close them.
+    private var lyricsToggle: some View {
+        let available = lyricsAvailable || showLyrics
 
         return Button {
             toggleLyrics()
         } label: {
-            Label("Lyrics", systemImage: showLyrics ? "quote.bubble.fill" : "quote.bubble")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Capsule().fill(Color.white.opacity(showLyrics ? 0.32 : 0.16)))
+            HStack(spacing: 6) {
+                // Both icons are always there and only their opacity changes: swapping the symbol
+                // could leave the old one floating on screen for a few seconds.
+                ZStack {
+                    Image(systemName: "quote.bubble")
+                        .opacity(showLyrics ? 0 : 1)
+                    Image(systemName: "quote.bubble.fill")
+                        .opacity(showLyrics ? 1 : 0)
+                }
+                Text("Lyrics")
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Capsule().fill(Color.white.opacity(showLyrics ? 0.32 : 0.16)))
+            // Icon, text and capsule move and fade as a single image.
+            .compositingGroup()
         }
         .buttonStyle(.plain)
         .opacity(available ? 1 : 0)
@@ -169,6 +184,9 @@ struct NowPlayingView: View {
     private func lyricsSlot(track: Track, lyrics: Bool) -> some View {
         if lyrics {
             LyricsPanel(track: track)
+                // A new panel per song, so the previous lyrics and scroll position don't carry over.
+                .id(track.id)
+                .transition(.identity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(lyricsVisible ? 1 : 0)
                 .blur(radius: lyricsVisible ? 0 : 14)

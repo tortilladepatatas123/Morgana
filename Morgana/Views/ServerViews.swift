@@ -54,8 +54,8 @@ struct ServerSettingsSections: View {
 
     private var qualitySection: some View {
         Section {
-            qualityPicker("On Wi‑Fi", selection: $wifiQuality)
-            qualityPicker("On mobile data", selection: $cellularQuality)
+            QualitySelectorRow(title: "On Wi‑Fi", systemImage: "wifi", selection: $wifiQuality)
+            QualitySelectorRow(title: "On mobile data", systemImage: "antenna.radiowaves.left.and.right", selection: $cellularQuality)
         } header: {
             Text("Streaming quality")
         } footer: {
@@ -65,7 +65,7 @@ struct ServerSettingsSections: View {
 
     private var downloadSection: some View {
         Section {
-            qualityPicker("Download quality", selection: $downloadQuality)
+            QualitySelectorRow(title: "Download quality", systemImage: "arrow.down.circle", selection: $downloadQuality)
             Toggle("Download over mobile data", isOn: $cellularDownloads)
                 .onChange(of: cellularDownloads) { _ in downloads.pump() }
             LabeledContent("Downloaded songs", value: "\(downloads.records.count)")
@@ -103,14 +103,6 @@ struct ServerSettingsSections: View {
             Toggle("Send plays to the server", isOn: $scrobble)
         } footer: {
             Text("Scrobble: the server counts plays and, if configured, forwards them to Last.fm or ListenBrainz.")
-        }
-    }
-
-    private func qualityPicker(_ title: String, selection: Binding<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(AudioQuality.allCases) { quality in
-                Text(quality.title).tag(quality.rawValue)
-            }
         }
     }
 }
