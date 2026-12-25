@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/b0f700a9-c9d0-4e8d-8621-802ff59b6a3a" alt="Morgana logo" width="120" />
+<img src="https://github.com/user-attachments/assets/0bf2446b-7f21-42aa-bfd4-45a96c209281" alt="Morgana logo" width="120" />
   <h1>Morgana</h1>
   <p>A FLAC, Opus and AAC player for iOS with a modern look. No ads, and free.</p>
 </div>
