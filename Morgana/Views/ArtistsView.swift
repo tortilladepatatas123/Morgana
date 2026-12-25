@@ -33,7 +33,6 @@ struct ArtistsView: View {
             .navigationTitle("Artists")
             .sourceMenu()
         }
-        .id(store.activeSource)
         .miniPlayerInset()
     }
 }

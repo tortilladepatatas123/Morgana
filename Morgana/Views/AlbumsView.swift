@@ -30,7 +30,6 @@ struct AlbumsView: View {
             .navigationTitle("Albums")
             .sourceMenu()
         }
-        .id(store.activeSource)
         .miniPlayerInset()
     }
 }
