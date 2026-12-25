@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GenresView: View {
+    @Environment(\.appAccent) var appAccent
     @EnvironmentObject var store: LibraryStore
 
     var body: some View {
@@ -19,7 +20,7 @@ struct GenresView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "guitars")
                                 .font(.title3)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(appAccent)
                                 .frame(width: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 MarqueeText(text: genre.name, color: Color.primary)

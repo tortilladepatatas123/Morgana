@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Server-related sections of Settings.
 struct ServerSettingsSections: View {
+    @Environment(\.appAccent) var appAccent
     @EnvironmentObject var servers: ServerStore
     @EnvironmentObject var downloads: DownloadStore
 
@@ -31,7 +32,7 @@ struct ServerSettingsSections: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "server.rack")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(appAccent)
                         MarqueeText(text: server.name, color: Color.primary)
                         if servers.syncStatus[server.id] != nil { ProgressView() }
                     }
@@ -48,7 +49,7 @@ struct ServerSettingsSections: View {
         } header: {
             Text("Subsonic servers")
         } footer: {
-            Text("Navidrome and other compatible servers. Switch between local music and a server's with the button at the top left.")
+            Text("Navidrome and other compatible servers. Switch between local music and a server's under “Music source”.")
         }
     }
 
@@ -59,7 +60,7 @@ struct ServerSettingsSections: View {
         } header: {
             Text("Streaming quality")
         } footer: {
-            Text("Applies from the next song. With “Original” it plays instantly; with Opus, AAC or MP3 the server converts it (that format must be enabled) and each song is downloaded before playing.")
+            Text("Applies from the next song. With “Original” it plays instantly; with OPUS, AAC or MP3 the server converts it (that format must be enabled) and each song is downloaded before playing.")
         }
     }
 

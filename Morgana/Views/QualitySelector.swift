@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Settings row that shows the chosen quality and opens the transcode selector.
 struct QualitySelectorRow: View {
+    @Environment(\.appAccent) var appAccent
     let title: String
     let systemImage: String
     @Binding var selection: Int
@@ -16,17 +17,18 @@ struct QualitySelectorRow: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(appAccent)
                     .frame(width: 26)
                 Text(title)
                     .foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
-                Text(quality.title)
+                // Only the codec here; the bitrate is chosen and shown inside the sheet.
+                Text(TranscodeFormat(quality: quality).title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(appAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                    .background(Capsule().fill(appAccent.opacity(0.14)))
             }
             .contentShape(Rectangle())
         }
@@ -44,7 +46,7 @@ private enum TranscodeFormat: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .original: return "Original"
-        case .opus: return "Opus"
+        case .opus: return "OPUS"
         case .aac: return "AAC"
         case .mp3: return "MP3"
         }
@@ -85,6 +87,7 @@ private enum TranscodeFormat: String, CaseIterable, Identifiable {
 }
 
 private struct QualitySelectorSheet: View {
+    @Environment(\.appAccent) var appAccent
     let title: String
     @Binding var selection: Int
 
@@ -157,7 +160,7 @@ private struct QualitySelectorSheet: View {
                     Image(systemName: "checkmark.circle.fill")
                         .opacity(isSelected ? 1 : 0)
                 }
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isSelected ? appAccent : Color.secondary)
                 Text(item.title)
                     .font(.headline)
                 Text(item.detail)
@@ -168,11 +171,11 @@ private struct QualitySelectorSheet: View {
             .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color(.secondarySystemBackground))
+                    .fill(isSelected ? appAccent.opacity(0.14) : Color(.secondarySystemBackground))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.accentColor, lineWidth: isSelected ? 2 : 0)
+                    .strokeBorder(appAccent, lineWidth: isSelected ? 2 : 0)
             )
         }
         .buttonStyle(.plain)
@@ -193,10 +196,10 @@ private struct QualitySelectorSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .foregroundStyle(isSelected ? appAccent.readableForeground : Color.primary)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
+                    .fill(isSelected ? appAccent : Color(.secondarySystemBackground))
             )
         }
         .buttonStyle(.plain)

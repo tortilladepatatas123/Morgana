@@ -30,7 +30,7 @@ enum AudioQuality: Int, CaseIterable, Identifiable {
     }
 
     var title: String {
-        self == .original ? "Original" : "\(format == "opus" ? "Opus" : format.uppercased()) \(kbps) kbps"
+        self == .original ? "Original" : "\(format.uppercased()) \(kbps) kbps"
     }
 
     /// Conversion to request from the server.

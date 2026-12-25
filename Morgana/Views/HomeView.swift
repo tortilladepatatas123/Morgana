@@ -15,17 +15,6 @@ struct HomeView: View {
             quickAccess
                 .miniPlayerBottomSpacing()
                 .navigationTitle("Home")
-                .sourceMenu()
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.3)) { showRows.toggle() }
-                        } label: {
-                            Image(systemName: showRows ? "square.grid.2x2" : "rectangle.grid.1x2")
-                        }
-                        .accessibilityLabel(showRows ? "Show as grid" : "Show as rows")
-                    }
-                }
         }
         .id(store.activeSource)
         .miniPlayerInset()

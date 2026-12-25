@@ -5,6 +5,7 @@ struct ContentView: View {
     @EnvironmentObject var store: LibraryStore
     @AppStorage(AppTab.storageKey) private var savedTabs = AppTab.defaultValue
     @State private var selection = AppTab.home
+    @AppStorage(Accent.storageKey) private var accentHex = ""
 
     var body: some View {
         TabView(selection: $selection) {
@@ -22,6 +23,11 @@ struct ContentView: View {
                 .presentationDragIndicator(.visible)
         }
         .serviceAlerts(isEnabled: !player.showNowPlaying)
+        // Outermost, so it also reaches the sheets and alerts above.
+        .environment(\.appAccent, Accent.color(accentHex))
+        .tint(Accent.color(accentHex))
+        .onAppear { Accent.applyToWindows(accentHex) }
+        .onChange(of: accentHex) { Accent.applyToWindows($0) }
     }
 
     @ViewBuilder
@@ -42,7 +48,7 @@ struct ContentView: View {
     /// Screens that are normally opened from Home need their own navigation when they're a tab.
     private func tabStack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
-            content().sourceMenu()
+            content()
         }
         .id(store.activeSource)
         .miniPlayerInset()

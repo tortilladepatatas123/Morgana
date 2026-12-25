@@ -2,18 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @Environment(\.appAccent) var appAccent
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var userData: PlaylistStore
     @State private var showingImporter = false
+    @AppStorage("home.rows") private var homeRows = false
+    @AppStorage(Accent.storageKey) private var accentHex = ""
 
     var body: some View {
         NavigationStack {
             List {
+                SourceSection()
+
                 Section {
                     ForEach(store.folders) { folder in
                         HStack(spacing: 12) {
                             Image(systemName: "folder.fill")
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(appAccent)
                             VStack(alignment: .leading, spacing: 2) {
                                 MarqueeText(text: folder.name, color: Color.primary)
                                 Text("\(store.trackCount(folderID: folder.id)) songs")
@@ -59,6 +64,21 @@ struct SettingsView: View {
                         TabSettingsView()
                     } label: {
                         Label("Tab bar", systemImage: "dock.rectangle")
+                    }
+                    Picker(selection: $homeRows) {
+                        Text("Grid").tag(false)
+                        Text("Rows").tag(true)
+                    } label: {
+                        Label("Home layout", systemImage: "rectangle.grid.1x2")
+                    }
+                    ColorPicker(selection: Binding(
+                        get: { Accent.color(accentHex) },
+                        set: { accentHex = Accent.hex($0) }
+                    ), supportsOpacity: false) {
+                        Label("Accent color", systemImage: "paintpalette")
+                    }
+                    if !accentHex.isEmpty {
+                        Button("Use default color") { accentHex = "" }
                     }
                 }
 

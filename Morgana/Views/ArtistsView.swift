@@ -31,7 +31,6 @@ struct ArtistsView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Artists")
-            .sourceMenu()
         }
         .miniPlayerInset()
     }

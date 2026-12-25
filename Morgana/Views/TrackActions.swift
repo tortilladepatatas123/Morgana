@@ -100,6 +100,7 @@ struct PlaylistNameSheet: View {
 
 /// Sheet to choose which playlist to add one or more tracks to, or create a new one.
 struct AddToPlaylistSheet: View {
+    @Environment(\.appAccent) var appAccent
     let trackIDs: [UUID]
 
     @EnvironmentObject var userData: PlaylistStore
@@ -133,7 +134,7 @@ struct AddToPlaylistSheet: View {
                             MarqueeText(text: playlist.name, color: Color.primary)
                             if trackIDs.allSatisfy({ playlist.trackIDs.contains($0) }) {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(appAccent)
                             }
                         }
                     }

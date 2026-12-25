@@ -49,6 +49,7 @@ struct ArtworkView: View {
 }
 
 struct TrackRow: View {
+    @Environment(\.appAccent) var appAccent
     let track: Track
     let isCurrent: Bool
 
@@ -61,7 +62,7 @@ struct TrackRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
             VStack(alignment: .leading, spacing: 2) {
-                MarqueeText(text: track.title, color: isCurrent ? Color.accentColor : Color.primary)
+                MarqueeText(text: track.title, color: isCurrent ? appAccent : Color.primary)
                 MarqueeText(text: track.artist, font: .caption, color: Color.secondary)
             }
 
@@ -82,6 +83,7 @@ struct TrackRow: View {
 }
 
 struct EmptyLibraryView: View {
+    @Environment(\.appAccent) var appAccent
     @EnvironmentObject var store: LibraryStore
     @EnvironmentObject var servers: ServerStore
 
@@ -103,13 +105,15 @@ struct EmptyLibraryView: View {
                 } else {
                     Text("No music from the server")
                         .font(.title3.bold())
-                    Button("Sync") { servers.sync(id) }
+                    Button { servers.sync(id) } label: {
+                        Text("Sync").foregroundStyle(appAccent.readableForeground)
+                    }
                         .buttonStyle(.borderedProminent)
                 }
             } else {
                 Text("Your library is empty")
                     .font(.title3.bold())
-                Text("Go to the Settings tab and add the folder where you keep your music files (FLAC, Opus, AAC or ALAC).")
+                Text("Go to the Settings tab and add the folder where you keep your music files (FLAC, OPUS, AAC or ALAC).")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }

@@ -31,7 +31,6 @@ struct SearchView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Search")
-            .sourceMenu()
             .searchable(text: $query, prompt: "Songs, albums, artists…")
         }
         .id(store.activeSource)

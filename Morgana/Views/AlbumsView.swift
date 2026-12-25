@@ -28,7 +28,6 @@ struct AlbumsView: View {
             }
             .miniPlayerBottomSpacing()
             .navigationTitle("Albums")
-            .sourceMenu()
         }
         .miniPlayerInset()
     }
@@ -48,6 +47,7 @@ struct AlbumCell: View {
 }
 
 struct AlbumDetailView: View {
+    @Environment(\.appAccent) var appAccent
     let album: Album
     @EnvironmentObject var player: PlayerManager
 
@@ -80,7 +80,7 @@ struct AlbumDetailView: View {
                     .frame(width: 24, alignment: .trailing)
                 MarqueeText(
                     text: track.title,
-                    color: player.currentTrack?.id == track.id ? Color.accentColor : Color.primary
+                    color: player.currentTrack?.id == track.id ? appAccent : Color.primary
                 )
                 Text(formatTime(track.duration))
                     .font(.caption.monospacedDigit())
@@ -158,6 +158,7 @@ struct AlbumDetailView: View {
 /// Inside a `List`, `Label` + bordered styles rendered the icon badly and
 /// two buttons in the same row fired at the same time.
 struct AlbumActionButton: View {
+    @Environment(\.appAccent) var appAccent
     let title: String
     let systemImage: String
     var prominent = false
@@ -173,10 +174,10 @@ struct AlbumActionButton: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .foregroundStyle(prominent ? Color.white : Color.accentColor)
+            .foregroundStyle(prominent ? appAccent.readableForeground : appAccent)
             .background(
                 Capsule()
-                    .fill(prominent ? Color.accentColor : Color(.secondarySystemFill))
+                    .fill(prominent ? appAccent : Color(.secondarySystemFill))
             )
             .contentShape(Rectangle())
         }
